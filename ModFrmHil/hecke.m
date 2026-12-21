@@ -192,6 +192,37 @@ function change_hecke_polynomial_ring(M, f, H)
   return ChangeRing(f, H);
 end function;
 
+// Inverse of change_hecke_polynomial_ring: carries f, defined over the field H
+// that change_hecke_polynomial_ring descended to, back up to K using the same
+// embedding H -> K. When H has several embeddings into K (for instance F inside
+// the weight base field in nonparallel weight), plain ChangeRing may pick another
+// conjugate, and then f no longer divides the polynomial it was a factor of.
+function lift_hecke_polynomial_ring(M, f, K)
+  H := BaseRing(f);
+  if H cmpeq K or H cmpeq Rationals() then
+    return ChangeRing(f, K);
+  end if;
+  P := PolynomialRing(K);
+  if is_paritious(Weight(M)) or IsDefinite(M) then
+    if not (K cmpeq Rationals()) then
+      try
+        emb := strong_descent_emb(M, H, K);
+        return P![emb(c) : c in Eltseq(f)];
+      catch e
+        vprintf ModFrmHil: "StrongCoerce failed in lift_hecke_polynomial_ring; using ChangeRing\n";
+      end try;
+    end if;
+  elif assigned M`minimal_hecke_field_emb and Domain(M`minimal_hecke_field_emb) cmpeq H then
+    emb := M`minimal_hecke_field_emb;
+    try
+      return P![K!emb(c) : c in Eltseq(f)];
+    catch e
+      vprintf ModFrmHil: "minimal_hecke_field_emb failed in lift_hecke_polynomial_ring; using ChangeRing\n";
+    end try;
+  end if;
+  return ChangeRing(f, K);
+end function;
+
 // Returns the value of a determinant twist on the chosen 
 // "ElementOfNormMinusOne" (which represents complex conjugation).
 // This is used only when computing nonparitious spaces.
@@ -317,8 +348,11 @@ procedure ComputeNewSubspaceBasisMatricesUsingHeckeAction(M, MA)
       V := Kernel(Transpose(BasisMatrix(C)*IP));
   else
       for pp in Factorization(NewLevel(M)/NewLevel(MA)) do
-          // An oldspace from pp only makes sense if the nebentypus is also "old" at pp
-          if (DirichletCharacter(M) cmpeq 1) or IsOne(GCD(pp[1], Conductor(DirichletCharacter(M)))) then
+          // An oldspace from pp exists iff the conductor of the nebentypus divides
+          // Level/pp, which can happen even when pp divides the conductor
+          // (e.g. level pp^3 and conductor pp^2)
+          if (DirichletCharacter(M) cmpeq 1)
+             or Level(M) / Conductor(DirichletCharacter(M)) subset pp[1] then
               new, old := NewAndOldSubspacesUsingHeckeAction(MA, pp[1]);
             V meet:= new;
             C +:= old;
